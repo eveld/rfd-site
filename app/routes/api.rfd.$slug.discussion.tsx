@@ -8,7 +8,7 @@
 
 import { data, type LoaderFunctionArgs } from 'react-router'
 
-import { authenticate } from '~/services/auth.server'
+import { getAuthenticatedUser } from '~/services/auth.server'
 import { fetchDiscussion } from '~/services/github-discussion.server'
 import { parseRfdNum } from '~/utils/parseRfdNum'
 
@@ -18,7 +18,7 @@ export async function loader({ request, params: { slug } }: LoaderFunctionArgs) 
     throw new Response('Missing pull request number', { status: 400 })
   }
 
-  const user = await authenticate(request)
+  const user = await getAuthenticatedUser(request)
 
   try {
     const discussion = await fetchDiscussion(num, num, user)

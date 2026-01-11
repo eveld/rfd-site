@@ -57,10 +57,14 @@ const RfdDiscussionDialog = ({
   rfdNumber,
   pullNumber,
   title,
+  githubOwner = 'oxidecomputer',
+  githubRepo = 'rfd',
 }: {
   rfdNumber: number
   pullNumber: number
   title: string
+  githubOwner?: string
+  githubRepo?: string
 }) => {
   const dialog = useDialogStore()
   const { data: discussion, isLoading, error } = useDiscussionQuery(pullNumber, true)
@@ -169,6 +173,8 @@ const RfdDiscussionDialog = ({
         title={title}
         discussions={discussions}
         pullNumber={pullNumber}
+        githubOwner={githubOwner}
+        githubRepo={githubRepo}
       />
     </>
   )
@@ -218,12 +224,16 @@ const DialogContent = ({
   title,
   discussions,
   pullNumber,
+  githubOwner = 'oxidecomputer',
+  githubRepo = 'rfd',
 }: {
   dialogStore: DialogStore
   rfdNumber: number
   title: string
   discussions: Discussions
   pullNumber: number
+  githubOwner?: string
+  githubRepo?: string
 }) => {
   return (
     <Dialog
@@ -243,14 +253,19 @@ const DialogContent = ({
           </div>
         </div>
         <a
-          href={`https://github.com/oxidecomputer/rfd/pull/${pullNumber}`}
+          href={`https://github.com/${githubOwner}/${githubRepo}/pull/${pullNumber}`}
           target="_blank"
           rel="noreferrer"
         >
           <div className="text-sans-2xl text-secondary">#{pullNumber}</div>
         </a>
       </DialogHeading>
-      <DiscussionReviewGroup discussions={discussions} pullNumber={pullNumber} />
+      <DiscussionReviewGroup
+        discussions={discussions}
+        pullNumber={pullNumber}
+        githubOwner={githubOwner}
+        githubRepo={githubRepo}
+      />
     </Dialog>
   )
 }
@@ -258,9 +273,13 @@ const DialogContent = ({
 const DiscussionReviewGroup = ({
   discussions,
   pullNumber,
+  githubOwner = 'oxidecomputer',
+  githubRepo = 'rfd',
 }: {
   discussions: Discussions
   pullNumber: number
+  githubOwner?: string
+  githubRepo?: string
 }) => {
   const reviewCount = Object.keys(discussions).length
 
@@ -306,7 +325,7 @@ const DiscussionReviewGroup = ({
                 This discussion has no reviews or comments
               </p>
               <a
-                href={`https://github.com/oxidecomputer/rfd/pull/${pullNumber}`}
+                href={`https://github.com/${githubOwner}/${githubRepo}/pull/${pullNumber}`}
                 className="text-mono-xs text-secondary border-default hover:bg-secondary mt-6 inline-block rounded border px-2 py-1"
                 target="_blank"
                 rel="noreferrer"

@@ -16,6 +16,7 @@ import type { RfdPermission } from '@oxide/rfd.ts/client'
 import { decode } from 'jsonwebtoken'
 import { redirect } from 'react-router'
 import { Authenticator } from 'remix-auth'
+import { Strategy } from 'remix-auth/strategy'
 
 import { isTruthy } from '~/utils/isTruthy'
 
@@ -30,9 +31,14 @@ export type User = {
   token: string
   permissions: RfdPermission[]
   groups: string[]
+  // Store credentials for local dev auto-refresh
+  _localAuth?: {
+    email: string
+    externalId: string
+  }
 } & ExpiringUser
 
-const auth = new Authenticator<User>()
+const auth = new Authenticator<User>(sessionStorage)
 
 const fetchUser = async (accessToken: string) => {
   // We are decoding the token here without verifying. This is safe to do as we are not relying
@@ -129,14 +135,123 @@ const magicLink = new RfdMagicLinkStrategy(
 )
 auth.use(magicLink)
 
+// Local development strategy using POST /login/local endpoint
+class RfdLocalStrategy extends Strategy<User, { email: string; external_id: string }> {
+  name = 'rfd-local'
+
+  async authenticate(request: Request): Promise<User> {
+    const form = await request.formData()
+    const email = form.get('email') as string
+    const external_id = form.get('external_id') as string
+
+    if (!email || !external_id) {
+      throw new Error('Email and external_id are required')
+    }
+
+    const response = await fetch(`${process.env.RFD_API}/login/local`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, external_id }),
+    })
+
+    if (!response.ok) {
+      throw new Error(`Login failed: ${response.statusText}`)
+    }
+
+    const data = await response.json()
+    const accessToken = data.access_token
+
+    if (!accessToken) {
+      throw new Error('No access token returned')
+    }
+
+    const user = await fetchUser(accessToken)
+
+    // Store credentials for auto-refresh in local dev mode
+    user._localAuth = { email, externalId: external_id }
+
+    return user
+  }
+}
+
+const localAuth = new RfdLocalStrategy()
+auth.use(localAuth)
+
 export async function getUserFromSession(request: Request): Promise<User | null> {
   const session = await sessionStorage.getSession(request.headers.get('Cookie'))
   const user = session.get('user')
   return user
 }
 
-export async function authenticate(request: Request) {
-  return await getUserFromSession(request)
+export async function authenticate(
+  request: Request,
+): Promise<{ user: User | null; commitSession: boolean }> {
+  const session = await sessionStorage.getSession(request.headers.get('Cookie'))
+  const user = session.get('user')
+
+  if (!user) return { user: null, commitSession: false }
+
+  // Check if token has expired or will expire soon
+  if (user.expiresAt) {
+    const now = new Date()
+    const expiresAt = new Date(user.expiresAt)
+    const fiveMinutesFromNow = new Date(now.getTime() + 5 * 60 * 1000)
+
+    // If token expired or expiring soon, try to refresh it
+    if (now >= expiresAt || fiveMinutesFromNow >= expiresAt) {
+      // For local dev mode, we can auto-refresh using stored credentials
+      if (user._localAuth) {
+        console.log('Token expired/expiring, auto-refreshing...')
+        const newUser = await refreshLocalToken(user._localAuth)
+        if (newUser) {
+          // Preserve local auth credentials for future refreshes
+          newUser._localAuth = user._localAuth
+
+          // Update session with new token
+          session.set('user', newUser)
+
+          return { user: newUser, commitSession: true }
+        }
+      }
+
+      // If refresh failed or not in local mode, logout
+      console.log('Token expired and refresh failed, logging out')
+      await logout(request, '/login')
+      return { user: null, commitSession: false }
+    }
+  }
+
+  return { user, commitSession: false }
+}
+
+// Helper for routes that just need the user
+export async function getAuthenticatedUser(request: Request): Promise<User | null> {
+  const { user } = await authenticate(request)
+  return user
+}
+
+// Refresh token for local dev mode using stored credentials
+async function refreshLocalToken(localAuth: { email: string; externalId: string }): Promise<User | null> {
+  try {
+    const response = await fetch(`${process.env.RFD_API}/login/local`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: localAuth.email,
+        external_id: localAuth.externalId,
+      }),
+    })
+
+    if (response.ok) {
+      const data = await response.json()
+      const newUser = await fetchUser(data.access_token)
+      return newUser
+    }
+  } catch (err) {
+    console.error('Failed to refresh token:', err)
+  }
+
+  return null
 }
 
 export async function logout(request: Request, redirectTo: string) {
@@ -171,7 +286,7 @@ async function handleAuthenticationCallback(provider: string, request: Request) 
   })
 }
 
-export { auth, handleAuthenticationCallback }
+export { auth, handleAuthenticationCallback, sessionStorage }
 
 const RFD_PATH = /^\/rfd\/[0-9]{1,4}\??.*$/
 

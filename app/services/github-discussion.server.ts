@@ -79,43 +79,59 @@ export async function fetchDiscussion(
   const userPermissions = await getUserPermissions(user)
   if (!any(userPermissions, [{ GetDiscussion: rfd }, 'GetDiscussionsAll'])) return null
 
-  const reviews: ListReviewsResponseType = await octokit.rest.pulls.listReviews({
-    owner: 'oxidecomputer',
-    repo: 'rfd',
-    pull_number: pullNumber,
-    per_page: 100,
-  })
+  const owner = process.env.GITHUB_OWNER || 'oxidecomputer'
+  const repo = process.env.GITHUB_REPO || 'rfd'
 
-  if (reviews.status !== 200) {
-    console.error('Error fetching reviews from GitHub')
-    return null
-  }
-
-  // Paginate review comments
-  // This is _sloooowwww_
-  // To be resolved by moving to our own mirror / CIO
-  let comments: ListReviewsCommentsType = []
-  await octokit
-    .paginate(octokit.rest.pulls.listReviewComments, {
-      owner: 'oxidecomputer',
-      repo: 'rfd',
+  try {
+    const reviews: ListReviewsResponseType = await octokit.rest.pulls.listReviews({
+      owner,
+      repo,
       pull_number: pullNumber,
       per_page: 100,
     })
-    .then((data) => {
-      comments = data
-    })
-    .catch(() => {
-      console.error('Error fetching comments from GitHub')
+
+    if (reviews.status !== 200) {
+      console.error('Error fetching reviews from GitHub')
       return null
-    })
+    }
 
-  const prComments = await octokit.paginate(octokit.rest.issues.listComments, {
-    owner: 'oxidecomputer',
-    repo: 'rfd',
-    issue_number: pullNumber,
-    per_page: 100,
-  })
+    // Paginate review comments
+    // This is _sloooowwww_
+    // To be resolved by moving to our own mirror / CIO
+    let comments: ListReviewsCommentsType = []
+    try {
+      comments = await octokit.paginate(octokit.rest.pulls.listReviewComments, {
+        owner,
+        repo,
+        pull_number: pullNumber,
+        per_page: 100,
+      })
+    } catch (err) {
+      console.error('Error fetching review comments from GitHub:', err)
+      // Continue without review comments
+    }
 
-  return { reviews: reviews.data, comments: comments, prComments, pullNumber }
+    let prComments: ListIssueCommentsType = []
+    try {
+      prComments = await octokit.paginate(octokit.rest.issues.listComments, {
+        owner,
+        repo,
+        issue_number: pullNumber,
+        per_page: 100,
+      })
+    } catch (err) {
+      console.error('Error fetching PR comments from GitHub:', err)
+      // Continue without PR comments
+    }
+
+    return { reviews: reviews.data, comments: comments, prComments, pullNumber }
+  } catch (err: any) {
+    // Handle 404 (PR doesn't exist) gracefully - common in local dev with different repos
+    if (err.status === 404) {
+      console.log(`Pull request #${pullNumber} not found in ${owner}/${repo}`)
+      return null
+    }
+    console.error('Error fetching discussion from GitHub:', err)
+    return null
+  }
 }

@@ -26,7 +26,7 @@ import {
 import styles from '~/styles/index.css?url'
 
 import LoadingBar from './components/LoadingBar'
-import { authenticate, logout } from './services/auth.server'
+import { authenticate, logout, sessionStorage } from './services/auth.server'
 import { inlineCommentsCookie, themeCookie } from './services/cookies.server'
 import { isLocalMode } from './services/rfd.local.server'
 import {
@@ -47,14 +47,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const inlineComments =
     (await inlineCommentsCookie.parse(request.headers.get('Cookie'))) ?? true
 
-  const user = await authenticate(request)
+  // authenticate() now handles token refresh automatically
+  const { user, commitSession } = await authenticate(request)
+
   try {
     const rfds = (await fetchRfds(user)) || []
 
     const authors = rfds ? getAuthors(rfds) : []
     const labels = rfds ? getLabels(rfds) : []
 
-    return {
+    const data = {
       // Any data added to the ENV key of this loader will be injected into the
       // global window object (window.ENV)
       theme,
@@ -65,7 +67,22 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       labels,
       localMode: isLocalMode(),
       newRfdNumber: provideNewRfdNumber([...rfds]),
+      githubOwner: process.env.GITHUB_OWNER || 'oxidecomputer',
+      githubRepo: process.env.GITHUB_REPO || 'rfd',
     }
+
+    // If session was updated (token refreshed), commit it
+    if (commitSession) {
+      const session = await sessionStorage.getSession(request.headers.get('Cookie'))
+      return {
+        ...data,
+        headers: {
+          'Set-Cookie': await sessionStorage.commitSession(session),
+        },
+      }
+    }
+
+    return data
   } catch {
     // The only error that should be caught here is the unauthenticated error.
     // And if that occurs we need to log the user out
@@ -82,6 +99,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     labels: [],
     localMode: isLocalMode(),
     newRfdNumber: undefined,
+    githubOwner: process.env.GITHUB_OWNER || 'oxidecomputer',
+    githubRepo: process.env.GITHUB_REPO || 'rfd',
   }
 }
 

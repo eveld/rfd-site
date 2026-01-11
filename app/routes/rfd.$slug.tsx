@@ -204,7 +204,7 @@ export default function Rfd() {
 
   const pullNumber = rfd.discussion ? getPullNumber(rfd.discussion) : null
 
-  const { user, inlineComments } = useRootLoaderData()
+  const { user, inlineComments, githubOwner, githubRepo } = useRootLoaderData()
 
   // This check is merely cosmetic. It hides UI elements that the user does not have access to and
   // which will fail if they try to use
@@ -329,6 +329,8 @@ export default function Rfd() {
                         rfdNumber={number}
                         pullNumber={pullNumber}
                         title={title}
+                        githubOwner={githubOwner}
+                        githubRepo={githubRepo}
                       />
                     ) : null
                   }
